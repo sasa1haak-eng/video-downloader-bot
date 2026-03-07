@@ -112,7 +112,6 @@ def download_via_facebook_api(url):
         }
         r = requests.post(api_url, data=payload, headers=headers, timeout=15)
         if r.status_code == 200:
-            # محاولة استخراج رابط الفيديو
             text = r.text
             import re as regex
             match = regex.search(r'href="(https://[^"]*\.mp4[^"]*)"', text)
@@ -120,6 +119,115 @@ def download_via_facebook_api(url):
                 return match.group(1)
     except Exception as e:
         logger.warning(f"Facebook API failed: {e}")
+    return None
+
+def download_via_pinterest_api(url):
+    """تحميل بنترست عبر عدة طرق"""
+    # الطريقة 1: استخراج الفيديو من صفحة بنترست مباشرة
+    try:
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        }
+        r = requests.get(url, headers=headers, timeout=15, allow_redirects=True)
+        if r.status_code == 200:
+            text = r.text
+            import re as regex
+            # البحث عن رابط الفيديو في الصفحة
+            patterns = [
+                r'"contentUrl"\s*:\s*"(https://[^"]+\.mp4[^"]*)"',
+                r'"video_url"\s*:\s*"(https://[^"]+)"',
+                r'"url"\s*:\s*"(https://v1\.pinimg\.com/videos/[^"]+)"',
+                r'"url"\s*:\s*"(https://[^"]*pinimg[^"]*\.mp4[^"]*)"',
+                r'(https://v1\.pinimg\.com/videos/[^"\s]+\.mp4)',
+                r'(https://[^"\s]*pinimg\.com[^"\s]*\.mp4[^"\s]*)',
+            ]
+            for pattern in patterns:
+                match = regex.search(pattern, text)
+                if match:
+                    video_url = match.group(1)
+                    video_url = video_url.replace('\\u002F', '/').replace('\\/', '/')
+                    return video_url
+    except Exception as e:
+        logger.warning(f"Pinterest direct failed: {e}")
+
+    # الطريقة 2: Pinterest API غير رسمي
+    try:
+        import re as regex
+        pin_id = None
+        match = regex.search(r'/pin/(\d+)', url)
+        if match:
+            pin_id = match.group(1)
+        if not pin_id:
+            expanded = expand_short_url(url)
+            match = regex.search(r'/pin/(\d+)', expanded)
+            if match:
+                pin_id = match.group(1)
+        if pin_id:
+            api_url = f"https://api.pinterest.com/v3/pidgets/pins/info/?pin_ids={pin_id}"
+            headers = {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+            }
+            r = requests.get(api_url, headers=headers, timeout=15)
+            if r.status_code == 200:
+                data = r.json()
+                pin_data = data.get('data', [{}])[0] if data.get('data') else {}
+                videos = pin_data.get('videos', {}).get('video_list', {})
+                for quality in ['V_720P', 'V_480P', 'V_360P', 'V_EXP7', 'V_EXP6']:
+                    if quality in videos and videos[quality].get('url'):
+                        return videos[quality]['url']
+    except Exception as e:
+        logger.warning(f"Pinterest API failed: {e}")
+
+    return None
+
+def download_via_snapchat_api(url):
+    """تحميل سناب شات"""
+    try:
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        }
+        r = requests.get(url, headers=headers, timeout=15, allow_redirects=True)
+        if r.status_code == 200:
+            text = r.text
+            import re as regex
+            patterns = [
+                r'"contentUrl"\s*:\s*"(https://[^"]+)"',
+                r'"video"\s*:\s*\{[^}]*"url"\s*:\s*"(https://[^"]+)"',
+                r'(https://cf-st\.sc-cdn\.net/[^"\s]+\.mp4[^"\s]*)',
+                r'(https://[^"\s]*snapchat[^"\s]*\.mp4[^"\s]*)',
+            ]
+            for pattern in patterns:
+                match = regex.search(pattern, text)
+                if match:
+                    return match.group(1)
+    except Exception as e:
+        logger.warning(f"Snapchat direct failed: {e}")
+    return None
+
+def download_via_likee_api(url):
+    """تحميل لايك"""
+    try:
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        }
+        r = requests.get(url, headers=headers, timeout=15, allow_redirects=True)
+        if r.status_code == 200:
+            text = r.text
+            import re as regex
+            patterns = [
+                r'"video_url"\s*:\s*"(https://[^"]+)"',
+                r'"contentUrl"\s*:\s*"(https://[^"]+)"',
+                r'(https://[^"\s]*video[^"\s]*likee[^"\s]*\.mp4[^"\s]*)',
+            ]
+            for pattern in patterns:
+                match = regex.search(pattern, text)
+                if match:
+                    video_url = match.group(1)
+                    video_url = video_url.replace('\\u002F', '/').replace('\\/', '/')
+                    return video_url
+    except Exception as e:
+        logger.warning(f"Likee direct failed: {e}")
     return None
 
 # ====== دوال مساعدة ======
@@ -285,6 +393,12 @@ def download_video_file(url, platform, temp_dir):
         api_url = download_via_instagram_api(url)
     elif platform == 'facebook':
         api_url = download_via_facebook_api(url)
+    elif platform == 'pinterest':
+        api_url = download_via_pinterest_api(url)
+    elif platform == 'snapchat':
+        api_url = download_via_snapchat_api(url)
+    elif platform == 'likee':
+        api_url = download_via_likee_api(url)
 
     # محاولة Cobalt API لجميع المنصات
     if not api_url:
